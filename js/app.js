@@ -92,16 +92,21 @@ export async function refreshBackupBanner() {
 
 /* ---------------- Service Worker ---------------- */
 
+// sw.js の PREFIX と揃える
+const CACHE_PREFIX = 'bbscore-';
+
 function registerSW() {
   if (!('serviceWorker' in navigator)) return;
   if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') return;
 
   // 開発時に ?nosw を付けると、オフライン用キャッシュを無効にして常に最新を読む
   if (new URLSearchParams(location.search).has('nosw')) {
+    // 同じオリジンに他のPWAもあるため、自分の登録とキャッシュだけを対象にする
+    const scope = new URL('./', location.href).href;
     navigator.serviceWorker.getRegistrations()
-      .then((rs) => Promise.all(rs.map((r) => r.unregister())))
+      .then((rs) => Promise.all(rs.filter((r) => r.scope === scope).map((r) => r.unregister())))
       .then(() => caches.keys())
-      .then((ks) => Promise.all(ks.map((k) => caches.delete(k))))
+      .then((ks) => Promise.all(ks.filter((k) => k.startsWith(CACHE_PREFIX)).map((k) => caches.delete(k))))
       .catch(() => {});
     return;
   }
@@ -111,6 +116,8 @@ function registerSW() {
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'all' }).catch(() => {
     // オフライン対応が効かないだけなので、失敗しても続行する
   });
+  // キャッシュが欠けていれば補充させる（揃っていれば通信しない）
+  navigator.serviceWorker.ready.then((reg) => reg.active.postMessage('refill')).catch(() => {});
 }
 
 /**

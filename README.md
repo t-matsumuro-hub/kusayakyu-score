@@ -221,6 +221,7 @@ git -C C:/Users/tmats/baseball-score push
 
 > 更新を配信するときは `sw.js` の `VERSION` を上げること。
 > 上げないと、既にホーム画面に追加した端末が古いキャッシュを使い続ける。
+> 併せて `js/ui/settings.js` の版表示も揃え、JSファイルを増やしたら `sw.js` の `SHELL` にも追加する。
 
 ## iPhone で使えるようにする（他のリポジトリで一から行う場合）
 
@@ -337,7 +338,8 @@ python C:/Users/tmats/baseball-score/tools/devserver.py 8765
 >
 > **開発中は `http://127.0.0.1:8765/index.html?nosw=1` を使うこと。**
 > Service Worker はキャッシュ優先で動くため、コードを変更しても反映されない。
-> `?nosw=1` を付けると Service Worker を解除してキャッシュも消し、常に最新を読む。
+> `?nosw=1` を付けると、このアプリの Service Worker を解除してキャッシュも消し、常に最新を読む
+> （同じオリジンの他のPWAには触れない）。
 > `devserver.py` は `Cache-Control: no-store` を付けて配信するので、
 > ブラウザ側のキャッシュにも引っかからない（標準の `http.server` だとこれが起きる）。
 

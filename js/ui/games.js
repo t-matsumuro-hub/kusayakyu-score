@@ -34,6 +34,10 @@ export const gamesScreen = {
       bySeason.get(s).push(g);
     }
     const seasons = [...bySeason.keys()].sort((a, b) => b - a);
+    // 試合が増えると探しにくいので、年度を選んで1年分だけ出す
+    if (listYear == null || !seasons.includes(listYear)) listYear = seasons[0] ?? null;
+    const shown = seasons.slice(0, 4);
+    if (listYear != null && !shown.includes(listYear)) shown[3] = listYear;
 
     render(view, html`
       ${raw(modeSwitchHTML('team'))}
@@ -43,7 +47,14 @@ export const gamesScreen = {
         </div></div>
         <p class="small muted">先に「メンバー」タブで選手を登録しておくと、打順の設定がスムーズです。</p>
         <button class="btn btn-block" data-help>📖 使い方を見る</button>
-      ` : raw(seasons.map((s) => {
+      ` : html`
+        <div class="seg" style="margin-bottom:8px">
+          ${raw(shown.map((s) => `<button class="${s === listYear ? 'is-on' : ''}" data-list-year="${s}">${s}<span class="tiny"> (${bySeason.get(s).length})</span></button>`).join(''))}
+        </div>
+        ${seasons.length > 4 ? html`<div class="btn-row" style="margin-top:0">
+          <button class="btn btn-sm" data-more-years>他の年度を選ぶ</button></div>` : ''}
+      `}
+      ${games.length === 0 ? '' : raw([listYear].map((s) => {
         const list = bySeason.get(s);
         const w = list.filter((g) => gameOutcome(g) === 'win').length;
         const l = list.filter((g) => gameOutcome(g) === 'lose').length;
@@ -59,8 +70,29 @@ export const gamesScreen = {
     wireModeSwitch(view);
     on(view, 'click', '[data-help]', () => go('help', {}));
     on(view, 'click', '[data-game]', (e, b) => go('gameDetail', { id: b.dataset.game }));
+    on(view, 'click', '[data-list-year]', (e, b) => { listYear = Number(b.dataset.listYear); rerender(); });
+    on(view, 'click', '[data-more-years]', async () => {
+      const v = await sheet({
+        title: '年度を選ぶ',
+        body: html`<div class="pick-grid">
+          ${raw(seasons.map((s) => `<button data-v="${s}">${s}年（${bySeason.get(s).length}試合）</button>`).join(''))}
+        </div>`,
+        onMount(modal, close) {
+          modal.addEventListener('click', (ev) => {
+            const b = ev.target.closest('[data-v]');
+            if (b) close(b.dataset.v);
+          });
+        }
+      });
+      if (v == null) return;
+      listYear = Number(v);
+      rerender();
+    });
   }
 };
+
+/** 試合一覧で表示中の年度（null なら最新の年度） */
+let listYear = null;
 
 function gameRow(g) {
   const our = totalRuns(g, 'our');

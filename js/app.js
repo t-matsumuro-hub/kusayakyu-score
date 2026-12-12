@@ -14,7 +14,7 @@ import lineupScreen from './ui/lineup.js';
 import scoreScreen from './ui/score.js';
 import statsScreen from './ui/stats.js';
 import settingsScreen from './ui/settings.js';
-import { personalScreen, personalGameScreen, personalStatsScreen } from './ui/personal.js';
+import { personalScreen, personalGameScreen, personalStatsScreen, personalMonthlyScreen } from './ui/personal.js';
 import helpScreen from './ui/help.js';
 
 async function boot() {
@@ -39,6 +39,7 @@ async function boot() {
     personal: personalScreen,
     personalGame: personalGameScreen,
     personalStats: personalStatsScreen,
+    personalMonthly: personalMonthlyScreen,
     help: helpScreen
   });
 

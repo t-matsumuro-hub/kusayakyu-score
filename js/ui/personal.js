@@ -76,10 +76,18 @@ export const personalScreen = {
     const yearAgg = p ? playerAgg(p.id, thisYear) : null;
 
     // チームの試合と個人記録を日付順に1本の一覧にする
-    const items = [
+    const allItems = [
       ...records.map((r) => ({ kind: 'personal', date: r.date, at: r.createdAt || '', r })),
       ...teamGames.map((g) => ({ kind: 'team', date: g.date, at: g.createdAt || '', g }))
     ].sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.at.localeCompare(a.at));
+
+    // 試合が増えると探しにくいので、年度ごとに分けて1年分だけ出す
+    const years = [...new Set(allItems.map((it) => seasonOf(it.date)))].filter(Number.isFinite).sort((a, b) => b - a);
+    if (listYear == null || !years.includes(listYear)) listYear = years[0] ?? null;
+    const items = allItems.filter((it) => seasonOf(it.date) === listYear);
+    const countIn = (y) => allItems.filter((it) => seasonOf(it.date) === y).length;
+    const shownYears = years.slice(0, 4);
+    if (listYear != null && !shownYears.includes(listYear)) shownYears[3] = listYear;
 
     render(view, html`
       ${raw(modeSwitchHTML('personal'))}
@@ -112,7 +120,14 @@ export const personalScreen = {
           <button class="btn" data-stats>年度別の成績を見る</button>
         </div>
 
-        <h2 class="section">試合の記録（${items.length}件）</h2>
+        <h2 class="section">試合の記録（${listYear != null ? `${listYear}年 ${items.length}件 ／ 全${allItems.length}件` : '0件'}）</h2>
+        ${years.length ? html`
+          <div class="seg" style="margin-bottom:8px">
+            ${raw(shownYears.map((y) =>
+              `<button class="${y === listYear ? 'is-on' : ''}" data-list-year="${y}">${y}<span class="tiny"> (${countIn(y)})</span></button>`).join(''))}
+          </div>
+          ${years.length > 4 ? html`<div class="btn-row" style="margin-top:0">
+            <button class="btn btn-sm" data-more-years>他の年度を選ぶ</button></div>` : ''}` : ''}
         <div class="card">
           ${items.length === 0
             ? html`<div class="empty small">
@@ -135,8 +150,29 @@ export const personalScreen = {
     on(view, 'click', '[data-rec]', (e, b) => go('personalGame', { id: b.dataset.rec }));
     on(view, 'click', '[data-team-game]', (e, b) => go('gameDetail', { id: b.dataset.teamGame }));
     on(view, 'click', '[data-stats]', () => go('personalStats', {}));
+    on(view, 'click', '[data-list-year]', (e, b) => { listYear = Number(b.dataset.listYear); rerender(); });
+    on(view, 'click', '[data-more-years]', async () => {
+      const v = await sheet({
+        title: '年度を選ぶ',
+        body: html`<div class="pick-grid">
+          ${raw(years.map((y) => `<button data-v="${y}">${y}年（${countIn(y)}件）</button>`).join(''))}
+        </div>`,
+        onMount(modal, close) {
+          modal.addEventListener('click', (ev) => {
+            const b = ev.target.closest('[data-v]');
+            if (b) close(b.dataset.v);
+          });
+        }
+      });
+      if (v == null) return;
+      listYear = Number(v);
+      rerender();
+    });
   }
 };
+
+/** 試合の記録一覧で表示中の年度（null なら最新の年度） */
+let listYear = null;
 
 /* ---------------- チームの成績との連携 ---------------- */
 
@@ -698,12 +734,12 @@ export const personalStatsScreen = {
             ${raw(BAT_COLUMNS.map((c) => `<th>${c.label}</th>`).join(''))}
             <th>打率</th><th>出塁率</th><th>長打率</th><th>OPS</th></tr></thead>
           <tbody>
-            ${raw(seasons.map((s) => batRow(String(s) + '年', playerAgg(p.id, s))).join(''))}
+            ${raw(seasons.map((s) => batRow(String(s) + '年', playerAgg(p.id, s), false, s)).join(''))}
             ${raw(batRow('通算', career, true))}
           </tbody>
         </table></div>
       </div>
-      <p class="small muted">横にスクロールすると全項目を確認できます。</p>
+      <p class="small muted">横にスクロールすると全項目を確認できます。年度を押すと月別の成績を見られます。</p>
 
       ${career.pitchGames ? html`
         <h2 class="section">投手</h2>
@@ -716,7 +752,7 @@ export const personalStatsScreen = {
               ${raw(seasons
                 .map((s) => ({ s, agg: playerAgg(p.id, s) }))
                 .filter(({ agg }) => agg.pitchGames > 0)   // 登板のない年度は出さない
-                .map(({ s, agg }) => pitchRow(String(s) + '年', agg)).join(''))}
+                .map(({ s, agg }) => pitchRow(String(s) + '年', agg, false, s)).join(''))}
               ${raw(pitchRow('通算', career, true))}
             </tbody>
           </table></div>
@@ -726,6 +762,90 @@ export const personalStatsScreen = {
         ${linked()
           ? 'チームの試合・個人記録・メンバー画面の過去成績をすべて合算しています。「成績」タブの同じ選手の数字と一致します。'
           : (legacy ? `チームの成績との連携がオフのため、個人記録だけを集計しています（過去成績${legacy}年分は含みません）。` : 'チームの成績との連携がオフのため、個人記録だけを集計しています。')}
+      </p>
+    `);
+
+    on(view, 'click', '[data-season]', (e, tr) => go('personalMonthly', { season: Number(tr.dataset.season) }));
+  }
+};
+
+/* ==================== 月別（1年度ぶん） ==================== */
+
+function monthOf(dateISO) { return Number(String(dateISO).slice(5, 7)); }
+
+/** 指定した年度・月の成績。試合ごとの記録だけから集計する（年間で入れた過去成績は月が分からない） */
+function monthAgg(playerId, season, month) {
+  const inMonth = (d) => seasonOf(d) === season && monthOf(d) === month;
+  if (!linked()) return aggregatePersonal(personalOf(playerId).filter((r) => inMonth(r.date)), {});
+  return aggregatePlayerAll(playerId, {
+    games: sideGames().filter((g) => inMonth(g.date)),
+    personal: state.personal.filter((r) => inMonth(r.date)),
+    players: state.players,
+    includeLegacy: false
+  });
+}
+
+/** 年間で手入力した過去成績だけの集計（月別に分けられない分） */
+function legacyAgg(playerId, season) {
+  return aggregatePlayerAll(playerId, { games: [], personal: [], players: state.players, season });
+}
+
+export const personalMonthlyScreen = {
+  title: (params) => `個人成績（${params.season}年 月別）`,
+
+  async render(view, params) {
+    const p = currentPlayer();
+    if (!p) { render(view, html`<div class="empty">先にメンバーを選んでください</div>`); return; }
+    const season = Number(params.season);
+    const months = [];
+    for (let m = 1; m <= 12; m++) {
+      const agg = monthAgg(p.id, season, m);
+      if (agg.games > 0) months.push({ m, agg });
+    }
+    const leg = linked() ? legacyAgg(p.id, season) : null;
+    const hasLeg = !!(leg && leg.legacyGames + leg.pitchGames > 0);
+    const year = playerAgg(p.id, season);
+    const pitchMonths = months.filter(({ agg }) => agg.pitchGames > 0);
+    const showPitch = year.pitchGames > 0;
+
+    render(view, html`
+      <div class="card card-pad" style="margin-bottom:12px">
+        <div style="font-weight:700">${esc(p.name)} ・ ${season}年</div>
+        <div class="small muted">${months.length ? `試合ごとの記録がある月：${months.map(({ m }) => m + '月').join('・')}` : 'この年度は試合ごとの記録がありません'}</div>
+      </div>
+
+      <h2 class="section">打撃</h2>
+      <div class="card">
+        <div class="table-wrap"><table class="stats">
+          <thead><tr><th class="name">月</th>
+            ${raw(BAT_COLUMNS.map((c) => `<th>${c.label}</th>`).join(''))}
+            <th>打率</th><th>出塁率</th><th>長打率</th><th>OPS</th></tr></thead>
+          <tbody>
+            ${raw(months.map(({ m, agg }) => batRow(`${m}月`, agg)).join(''))}
+            ${hasLeg && leg.legacyGames > 0 ? raw(batRow('月不明', leg)) : ''}
+            ${raw(batRow('年間', year, true))}
+          </tbody>
+        </table></div>
+      </div>
+
+      ${showPitch ? html`
+        <h2 class="section">投手</h2>
+        <div class="card">
+          <div class="table-wrap"><table class="stats">
+            <thead><tr><th class="name">月</th><th>登板</th><th>回</th><th>被安打</th><th>被本</th>
+              <th>奪三振</th><th>与四球</th><th>与死球</th><th>失点</th><th>自責</th>
+              <th>勝</th><th>敗</th><th>S</th><th>防御率</th><th>WHIP</th></tr></thead>
+            <tbody>
+              ${raw(pitchMonths.map(({ m, agg }) => pitchRow(`${m}月`, agg)).join(''))}
+              ${hasLeg && leg.pitchGames > 0 ? raw(pitchRow('月不明', leg)) : ''}
+              ${raw(pitchRow('年間', year, true))}
+            </tbody>
+          </table></div>
+        </div>` : ''}
+
+      <p class="small muted" style="margin-top:12px">
+        試合の日付で月に分けています。
+        ${hasLeg ? '「月不明」はメンバー画面で年間の合計として入れた過去成績で、月に分けられないため別の行にしています。' : ''}
       </p>
     `);
   }
@@ -755,21 +875,31 @@ const BAT_COLUMNS = [
   { key: 'E', label: '失策' }
 ];
 
-function batRow(label, agg, strong = false) {
+/** 行の属性。season を渡すと、押して月別成績を開ける行にする */
+function rowAttrs(strong, season) {
+  const style = [strong ? 'font-weight:700' : '', season != null ? 'cursor:pointer' : ''].filter(Boolean).join(';');
+  return `${style ? ` style="${style}"` : ''}${season != null ? ` data-season="${season}"` : ''}`;
+}
+
+function rowLabel(label, season) {
+  return season != null ? `${esc(label)} <span class="muted">›</span>` : esc(label);
+}
+
+function batRow(label, agg, strong = false, season = null) {
   const b = { ...agg.bat, G: agg.games };
   const rt = rates(b);
-  return `<tr${strong ? ' style="font-weight:700"' : ''}>
-    <td class="name">${esc(label)}</td>
+  return `<tr${rowAttrs(strong, season)}>
+    <td class="name">${rowLabel(label, season)}</td>
     ${BAT_COLUMNS.map((c) => `<td>${b[c.key] || 0}</td>`).join('')}
     <td>${fmtRate(rt.avg)}</td><td>${fmtRate(rt.obp)}</td>
     <td>${fmtRate(rt.slg)}</td><td>${fmtRate(rt.ops)}</td></tr>`;
 }
 
-function pitchRow(label, agg, strong = false) {
+function pitchRow(label, agg, strong = false, season = null) {
   const p = agg.pitch;
   const rt = pitchRates(p, state.settings.eraInnings || 9);
-  return `<tr${strong ? ' style="font-weight:700"' : ''}>
-    <td class="name">${esc(label)}</td>
+  return `<tr${rowAttrs(strong, season)}>
+    <td class="name">${rowLabel(label, season)}</td>
     <td>${agg.pitchGames}</td><td>${formatIP(p.outs)}</td><td>${p.H}</td><td>${p.HR}</td>
     <td>${p.SO}</td><td>${p.BB}</td><td>${p.HBP}</td><td>${p.R}</td><td>${p.ER}</td>
     <td>${p.W}</td><td>${p.L}</td><td>${p.SV}</td>

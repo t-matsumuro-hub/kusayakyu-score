@@ -13,7 +13,7 @@ export function current() { return stack[stack.length - 1] || null; }
 const TAB_ROUTES = {
   games: ['games', 'personal'],
   players: ['players'],
-  stats: ['stats', 'personalStats'],
+  stats: ['stats', 'personalStats', 'personalMonthly'],
   settings: ['settings']
 };
 

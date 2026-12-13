@@ -7,7 +7,7 @@
    更新は VERSION を上げた sw.js が配信されたときにだけ行う。
    ブラウザは起動時に sw.js だけを確認する（数百バイト程度）。 */
 
-const VERSION = 'v2.7.0';
+const VERSION = 'v2.8.0';
 // Cache Storage は同じオリジンの他のPWAと共有されるため、
 // 消してよいのは PREFIX で始まる自分のキャッシュだけ（js/app.js の CACHE_PREFIX と揃える）
 const PREFIX = 'bbscore-';
@@ -28,6 +28,7 @@ const SHELL = [
   './js/report.js',
   './js/boxscore.js',
   './js/csv.js',
+  './js/boximage.js',
   './js/ui/common.js',
   './js/ui/router.js',
   './js/ui/players.js',

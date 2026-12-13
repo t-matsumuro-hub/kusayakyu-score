@@ -82,7 +82,8 @@ function download(blob, filename) {
  * iOS Safari では共有シート経由が最も確実（「ファイルに保存」で iCloud Drive に置ける）。
  */
 export async function shareOrDownload(text, filename, mime = 'application/json', shareTitle = '') {
-  const blob = new Blob([text], { type: `${mime};charset=utf-8` });
+  // 画像などはそのまま Blob で受け取る。文字列なら UTF-8 のテキストとして包む
+  const blob = text instanceof Blob ? text : new Blob([text], { type: `${mime};charset=utf-8` });
   const file = new File([blob], filename, { type: mime });
 
   if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
@@ -117,14 +118,24 @@ export async function exportGameFile(game) {
   return r;
 }
 
-/** 1試合の結果表（ボックススコア）を単体 HTML として書き出す */
-export async function exportGameReport(game) {
-  const { buildGameReportHTML } = await import('./boxscore.js');
-  const text = buildGameReportHTML(game, {
-    games: state.games, players: state.players, settings: state.settings
-  });
+/**
+ * 1試合の結果表（ボックススコア）を書き出す。
+ * @param {'png'|'csv'|'html'} format png は LINE などで写真として送れる画像
+ */
+export async function exportGameReport(game, format = 'html') {
+  const ctx = { games: state.games, players: state.players, settings: state.settings };
   const safeOpp = (game.opponent || 'game').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 20);
-  return shareOrDownload(text, `試合結果-${game.date}-${safeOpp}.html`, 'text/html', '試合結果');
+  const base = `試合結果-${game.date}-${safeOpp}`;
+  if (format === 'png') {
+    const { buildGameImage } = await import('./boximage.js');
+    return shareOrDownload(await buildGameImage(game, ctx), `${base}.png`, 'image/png', '試合結果');
+  }
+  if (format === 'csv') {
+    const { buildGameCSV } = await import('./csv.js');
+    return shareOrDownload(buildGameCSV(game), `${base}.csv`, 'text/csv', '試合結果');
+  }
+  const { buildGameReportHTML } = await import('./boxscore.js');
+  return shareOrDownload(buildGameReportHTML(game, ctx), `${base}.html`, 'text/html', '試合結果');
 }
 
 /* ---------------- 取り込み ---------------- */

@@ -280,7 +280,7 @@ export const gameDetailScreen = {
       ${g.memo ? html`<h2 class="section">メモ</h2><div class="card card-pad small">${g.memo}</div>` : ''}
 
       <div class="btn-row" style="margin-top:18px">
-        <button class="btn btn-primary" data-export-html>試合結果を書き出す（HTML）</button>
+        <button class="btn btn-primary" data-export-html>試合結果を書き出す</button>
       </div>
       <button class="btn btn-block" data-export style="margin-bottom:10px">試合データを書き出す（取り込み用）</button>
       <button class="btn btn-block ${live ? 'btn-primary' : ''}" data-finalize style="margin-bottom:10px">
@@ -330,8 +330,30 @@ export const gameDetailScreen = {
     on(view, 'click', '[data-lineup]', () => go('lineup', { id: g.id }));
     on(view, 'click', '[data-export]', () => exportGameFile(g));
     on(view, 'click', '[data-export-html]', async () => {
-      const r = await exportGameReport(g);
-      if (r !== 'cancelled') toast('試合結果を書き出しました');
+      const format = await sheet({
+        title: '試合結果を書き出す',
+        body: html`
+          <p class="small muted" style="margin:0 0 10px">LINE で送るなら「画像」が便利です（写真として送れて、その場で拡大して見られます）。CSV は Excel 用、HTML はブラウザで見る用です。</p>
+          <div class="pick-grid">
+            <button data-v="png">画像</button>
+            <button data-v="csv">CSV</button>
+            <button data-v="html">HTML</button>
+          </div>`,
+        onMount(modal, close) {
+          modal.addEventListener('click', (e) => {
+            const b = e.target.closest('[data-v]');
+            if (b) close(b.dataset.v);
+          });
+        }
+      });
+      if (format == null) return;
+      try {
+        const r = await exportGameReport(g, format);
+        if (r !== 'cancelled') toast('試合結果を書き出しました');
+      } catch (err) {
+        console.error(err);
+        toast('書き出しに失敗しました', { danger: true });
+      }
     });
 
     on(view, 'change', '[data-to-personal]', async (e, el) => {

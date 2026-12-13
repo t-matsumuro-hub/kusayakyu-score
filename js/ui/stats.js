@@ -332,7 +332,7 @@ async function pickSheet(title, note, buttons) {
 }
 
 async function exportMenu() {
-  const kind = await pickSheet('書き出す', '成績表（HTML）は LINE などで送ってそのまま見る用、CSV は Excel やスプレッドシートで加工する用です。', [
+  const kind = await pickSheet('書き出す', '成績表（HTML）はブラウザでそのまま見る用、CSV は Excel やスプレッドシートで加工する用です。', [
     { v: 'html', label: '成績表（HTML）' },
     ...TEAM_CSV.map((t) => ({ v: t.key, label: `CSV：${t.label}` }))
   ]);
@@ -343,7 +343,7 @@ async function exportMenu() {
 
   if (kind === 'html') {
     const v = await pickSheet('成績表を書き出す',
-      '1つの HTML ファイルとして書き出します。LINE などで送れば、受け取った人はタップするだけで閲覧できます。',
+      '1つの HTML ファイルとして書き出します。メールや共有ドライブで渡せば、受け取った人はタップするだけで閲覧できます（LINE では HTML ファイルは送れません）。',
       [{ v: '', label: '通算成績' }, ...years]);
     if (v == null) return;
     try {

@@ -11,6 +11,7 @@ import {
 } from './stats.js';
 import { seasonOf, totalRuns, gameOutcome, OUTCOME_LABEL, POSITION_BY_CODE } from './model.js';
 import { shareOrDownload } from './backup.js';
+import { buildBox } from './boxscore.js';
 
 /* ---------------- CSV の組み立て ---------------- */
 
@@ -243,4 +244,49 @@ export async function exportPersonalCSV(p, kind, season = null) {
       : personalMonthRows(p, season);
   const label = kind === 'year' ? '年度別' : kind === 'game' ? '試合別' : `${season}年月別`;
   return { result: await save(rows, `個人成績-${safeName(p.name)}-${label}.csv`), count: rows.length - 1 };
+}
+
+/* ---------------- 1試合の結果表（HTML と同じ並び） ---------------- */
+
+const BOX_BAT = [
+  ['AB', '打数'], ['R', '得点'], ['H', '安打'], ['RBI', '打点'], ['SO', '三振'],
+  ['BB', '四球'], ['HBP', '死球'], ['SH', '犠打'], ['SB', '盗塁'], ['E', '失策'], ['HR', '本塁打']
+];
+
+function boxBatRows(rows, innings, { showAvg, orderLabel }) {
+  const out = [['位置', '選手名', ...(showAvg ? ['打率'] : []), ...BOX_BAT.map(([, l]) => l),
+    ...Array.from({ length: innings }, (_, i) => `${i + 1}回`)]];
+  for (const r of rows) {
+    out.push([orderLabel ? `${r.order}番` : r.pos, r.name || '', ...(showAvg ? [r.avg] : []),
+      ...BOX_BAT.map(([k]) => r.stats[k] || 0),
+      ...r.cells.map((list) => list.map((c) => c.text).join(' / '))]);
+  }
+  out.push(['', '計', ...(showAvg ? [''] : []),
+    ...BOX_BAT.map(([k]) => rows.reduce((s, r) => s + (r.stats[k] || 0), 0))]);
+  return out;
+}
+
+/** 試合結果の CSV。上から スコアボード・打撃・投手・相手打撃 を空行で区切って並べる */
+export function buildGameCSV(g) {
+  const box = buildBox(g, { games: state.games, players: state.players, settings: state.settings });
+  const oc = gameOutcome(g);
+  const ls = box.linescore;
+  const rows = [
+    ['日付', g.date || '', '球場', g.venue || '', '結果',
+      `${box.names.our} ${totalRuns(g, 'our')} - ${totalRuns(g, 'opp')} ${box.names.opp}${oc ? ` ${OUTCOME_LABEL[oc]}` : ''}`],
+    [],
+    ['', ...Array.from({ length: ls.innings }, (_, i) => i + 1), '計', '安', '失'],
+    ...ls.rows.map((r) => [r.name, ...r.cells, r.R, r.H, r.E])
+  ];
+  if (box.our.length) rows.push([], [`${box.names.our} 打撃成績`], ...boxBatRows(box.our, box.innings, { showAvg: true }));
+  if (box.pitchers.length) {
+    rows.push([], [`${box.names.our} 投手成績`],
+      ['投手', '勝敗', '防御率', '投球回', '投球数', '打者', '被安打', '被本塁打', '奪三振', '与四球', '与死球', '失点', '自責点'],
+      ...box.pitchers.map((p) => [p.name, p.decision, p.era, p.ip, p.pitches, p.BF, p.H, p.HR, p.SO, p.BB, p.HBP, p.R, p.ER]));
+  }
+  if (box.opp.length) {
+    rows.push([], [`${box.names.opp} 打撃成績`], ...boxBatRows(box.opp, box.innings, { showAvg: false, orderLabel: true }));
+  }
+  if (g.memo) rows.push([], ['メモ', g.memo]);
+  return toCSV(rows);
 }

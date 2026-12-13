@@ -712,6 +712,7 @@ async function editPitch(rec) {
 
 export const personalStatsScreen = {
   title: () => '個人成績（年度別）',
+  action: () => ({ label: 'CSV', run: () => personalCsvMenu() }),
 
   async render(view) {
     const p = currentPlayer();
@@ -723,7 +724,7 @@ export const personalStatsScreen = {
 
     render(view, html`
       <div class="card card-pad" style="margin-bottom:12px">
-        <div style="font-weight:700">${esc(p.name)}</div>
+        <div style="font-weight:700">${p.name}</div>
         <div class="small muted">${linked() ? sourceNote(career) : `個人記録 ${records.length}件`}</div>
       </div>
 
@@ -769,6 +770,45 @@ export const personalStatsScreen = {
   }
 };
 
+/* ---------------- CSV 書き出し ---------------- */
+
+async function personalCsv(kind, season = null) {
+  const p = currentPlayer();
+  if (!p) { toast('先にメンバーを選んでください', { danger: true }); return; }
+  try {
+    const { exportPersonalCSV } = await import('../csv.js');
+    const { result, count } = await exportPersonalCSV(p, kind, season);
+    if (result !== 'cancelled') toast(`CSV を書き出しました（${count}行）`);
+  } catch (err) {
+    toast('書き出しに失敗しました', { danger: true });
+  }
+}
+
+async function personalCsvMenu() {
+  const p = currentPlayer();
+  if (!p) { toast('先にメンバーを選んでください', { danger: true }); return; }
+  const seasons = playerSeasons(p);
+  const v = await sheet({
+    title: `${p.name} の成績を CSV で書き出す`,
+    body: html`
+      <p class="small muted" style="margin:0 0 10px">Excel やスプレッドシートで開けるファイルです。</p>
+      <div class="pick-grid">
+        <button data-v="year">年度別</button>
+        <button data-v="game">試合ごと</button>
+        ${raw(seasons.map((s) => `<button data-v="m${s}">${s}年 月別</button>`).join(''))}
+      </div>`,
+    onMount(modal, close) {
+      modal.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-v]');
+        if (b) close(b.dataset.v);
+      });
+    }
+  });
+  if (v == null) return;
+  if (v.startsWith('m')) await personalCsv('month', Number(v.slice(1)));
+  else await personalCsv(v);
+}
+
 /* ==================== 月別（1年度ぶん） ==================== */
 
 function monthOf(dateISO) { return Number(String(dateISO).slice(5, 7)); }
@@ -792,6 +832,7 @@ function legacyAgg(playerId, season) {
 
 export const personalMonthlyScreen = {
   title: (params) => `個人成績（${params.season}年 月別）`,
+  action: (params) => ({ label: 'CSV', run: () => personalCsv('month', Number(params.season)) }),
 
   async render(view, params) {
     const p = currentPlayer();
@@ -810,7 +851,7 @@ export const personalMonthlyScreen = {
 
     render(view, html`
       <div class="card card-pad" style="margin-bottom:12px">
-        <div style="font-weight:700">${esc(p.name)} ・ ${season}年</div>
+        <div style="font-weight:700">${p.name} ・ ${season}年</div>
         <div class="small muted">${months.length ? `試合ごとの記録がある月：${months.map(({ m }) => m + '月').join('・')}` : 'この年度は試合ごとの記録がありません'}</div>
       </div>
 

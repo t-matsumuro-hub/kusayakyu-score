@@ -9,6 +9,7 @@ import {
 import { POSITION_BY_CODE } from '../model.js';
 import { seasonOf } from '../model.js';
 import { exportReport } from '../report.js';
+import { TEAM_CSV, exportTeamCSV } from '../csv.js';
 import { rerender } from './router.js';
 
 /** null = 通算 */
@@ -312,17 +313,14 @@ async function playerDetail(playerId) {
 
 /* ---------------- 書き出し ---------------- */
 
-async function exportMenu() {
-  const seasons = seasonsOf(state.games, state.players, linkedPersonal());
-  const v = await sheet({
-    title: '成績表を書き出す',
+/** ボタンを並べて1つ選ばせる小さなシート */
+async function pickSheet(title, note, buttons) {
+  return sheet({
+    title,
     body: html`
-      <p class="small muted" style="margin:0 0 10px">
-        1つの HTML ファイルとして書き出します。LINE などで送れば、受け取った人はタップするだけで閲覧できます。
-      </p>
+      ${note ? html`<p class="small muted" style="margin:0 0 10px">${note}</p>` : ''}
       <div class="pick-grid">
-        <button data-v="">通算成績</button>
-        ${raw(seasons.map((s) => `<button data-v="${s}">${s}年</button>`).join(''))}
+        ${raw(buttons.map((b) => `<button data-v="${esc(b.v)}">${esc(b.label)}</button>`).join(''))}
       </div>`,
     onMount(modal, close) {
       modal.addEventListener('click', (e) => {
@@ -331,10 +329,44 @@ async function exportMenu() {
       });
     }
   });
+}
+
+async function exportMenu() {
+  const kind = await pickSheet('書き出す', '成績表（HTML）は LINE などで送ってそのまま見る用、CSV は Excel やスプレッドシートで加工する用です。', [
+    { v: 'html', label: '成績表（HTML）' },
+    ...TEAM_CSV.map((t) => ({ v: t.key, label: `CSV：${t.label}` }))
+  ]);
+  if (kind == null) return;
+
+  const seasons = seasonsOf(state.games, state.players, linkedPersonal());
+  const years = seasons.map((s) => ({ v: String(s), label: `${s}年` }));
+
+  if (kind === 'html') {
+    const v = await pickSheet('成績表を書き出す',
+      '1つの HTML ファイルとして書き出します。LINE などで送れば、受け取った人はタップするだけで閲覧できます。',
+      [{ v: '', label: '通算成績' }, ...years]);
+    if (v == null) return;
+    try {
+      const r = await exportReport({ season: v === '' ? null : Number(v) });
+      if (r !== 'cancelled') toast('成績表を書き出しました');
+    } catch (err) {
+      toast('書き出しに失敗しました', { danger: true });
+    }
+    return;
+  }
+
+  const t = TEAM_CSV.find((x) => x.key === kind);
+  const v = await pickSheet(`CSV：${t.label}`,
+    kind === 'games' ? '書き出す試合の期間を選んでください。'
+      : '「全年度（年度別）」は年度ごとの成績を1つのファイルに縦に並べます。年度で絞り込んだり集計したりするのに便利です。',
+    kind === 'games'
+      ? [{ v: '', label: '全期間' }, ...years]
+      : [{ v: '', label: '通算' }, { v: 'each', label: '全年度（年度別）' }, ...years]);
   if (v == null) return;
   try {
-    const r = await exportReport({ season: v === '' ? null : Number(v) });
-    if (r !== 'cancelled') toast('成績表を書き出しました');
+    const period = v === '' ? null : v === 'each' ? 'each' : Number(v);
+    const { result, count } = await exportTeamCSV(kind, period);
+    if (result !== 'cancelled') toast(`CSV を書き出しました（${count}行）`);
   } catch (err) {
     toast('書き出しに失敗しました', { danger: true });
   }
